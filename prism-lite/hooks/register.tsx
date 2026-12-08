@@ -159,6 +159,8 @@ const isOpen = atom({ plugin: 'prism-lite', key: 'isOpen' } as const, false)
 const autoCompact = atom({ plugin: 'prism-lite', key: 'autoCompact' } as const, 0)
 const style = atom({ plugin: 'prism-lite', key: 'style' } as const, 'auto')
 const mode = atom({ plugin: 'prism-lite', key: 'mode' } as const, 'hover')
+const speed = atom({ plugin: 'prism-lite', key: 'speed' } as const, { rate: null, ttft: null, cacheRead: 0, cacheTotal: 0 })
+const showTube = atom({ plugin: 'prism-lite', key: 'showTube' } as const, true)
 
 /** 展开方式：悬停 / 点击 */
 const MODES: Record<string, string> = { hover: '悬停', click: '点击' }
@@ -236,6 +238,12 @@ async function applyMode($: EngineInterface, id: string): Promise<void> {
   await $.store.set('mode', chosen)
 }
 
+/** 开关面板里的试管列并记住（跨会话） */
+async function applyTube($: EngineInterface, isOn: boolean): Promise<void> {
+  await update($, showTube, () => isOn)
+  await $.store.set('tube', isOn ? 'on' : 'off')
+}
+
 export const register: Register = on => {
   let isCompacting = false
 
@@ -246,10 +254,12 @@ export const register: Register = on => {
     const saved = await $.store.get('style')
     const savedMode = await $.store.get('mode')
     await update($, mode, () => (savedMode === 'click' ? 'click' : 'hover'))
+    const savedTube = await $.store.get('tube')
+    await update($, showTube, () => savedTube !== 'off')
     await applyStyle($, typeof saved === 'string' ? saved : 'auto')
     await $.command.register({
       name: 'prism',
-      description: '切换 Prism 样式：auto / obsidian / warm / crystal / alabaster；hover / click 切换展开方式；show 重新显示',
+      description: '切换 Prism 样式：auto / obsidian / warm / crystal / alabaster；hover / click 切换展开方式；tube 开关试管；show 重新显示',
     })
     await refresh($)
 
@@ -265,6 +275,12 @@ export const register: Register = on => {
 
       return { text: `容量瓶已显示。当前样式：${preset(current).name}。可选：${STYLE_IDS.join(' / ')}` }
     }
+    if (arg === 'tube') {
+      const isOn = !(await read($, showTube))
+      await applyTube($, isOn)
+
+      return { text: `面板试管：${isOn ? '显示' : '隐藏'}` }
+    }
     if (arg === 'hover' || arg === 'click') {
       await applyMode($, arg)
 
@@ -276,6 +292,46 @@ export const register: Register = on => {
     await applyStyle($, arg)
 
     return { text: `已切换到 ${preset(arg).name}` }
+  })
+
+  // 出字速度：主对话每次模型请求，记录首字延迟、输出速率与缓存读取
+  on('turn.step', async function* ($, e, next) {
+    if (e.agentId !== undefined) {
+      return yield* next(e)
+    }
+    const startedAt = await $.clock.now()
+    let firstAt = 0
+    const stream = next(e)
+
+    for (;;) {
+      const item = await stream.next()
+
+      if (item.done === true) {
+        const result = item.value
+        const usage = result.usage
+
+        if (usage !== null) {
+          const endedAt = await $.clock.now()
+          const seconds = firstAt > 0 ? (endedAt - firstAt) / 1000 : 0
+          const input = usage.input_tokens + usage.cache_read_input_tokens + usage.cache_creation_input_tokens
+          await update($, speed, s => ({
+            // 生成不足 0.2 秒时速率不可信，保留上一次的值
+            rate: seconds >= 0.2 && usage.output_tokens > 0 ? usage.output_tokens / seconds : s.rate,
+            ttft: firstAt > 0 ? (firstAt - startedAt) / 1000 : s.ttft,
+            cacheRead: s.cacheRead + usage.cache_read_input_tokens,
+            cacheTotal: s.cacheTotal + input,
+          }))
+        }
+
+        return result
+      }
+      const chunk = item.value
+
+      if (firstAt === 0 && (chunk.kind === 'text' || chunk.kind === 'thinking')) {
+        firstAt = await $.clock.now()
+      }
+      yield chunk
+    }
   })
 
   on('turn.complete', async ($, e, next) => {
@@ -329,7 +385,9 @@ export const register: Register = on => {
     const budget = Math.max(0, e.props.scroll.bodyRows - 2)
     const isCompact = budget < FULL_ROWS
     const px = e.props.bodyColumns * COL_PX
-    const hasTube = !isCompact && px >= CONTEXT_SIZE.full.w + QUOTA_W + 64
+    const tubeOn = await read($, showTube)
+    const hasTube = tubeOn && !isCompact && px >= CONTEXT_SIZE.full.w + QUOTA_W + 64
+    const s = await read($, speed)
     const isStacked = px < CONTEXT_SIZE.slim.w + QUOTA_W + 64
 
     /** 等宽分段控件：每项一个圆角格，选中格用强调色描边 */
@@ -393,7 +451,7 @@ export const register: Register = on => {
     const contextPart =
       Svg !== null ? (
         <Svg
-          source={contextSvg(p, v, { hasTube, hasStats: !isCompact })}
+          source={contextSvg(p, v, s, { hasTube, hasStats: !isCompact })}
           alt={`上下文窗口 ${pct}%，${k(used)} / ${k(v.window)}${v.model === null ? '' : `，${v.model}`}`}
           width={ctxSize.w}
           height={ctxSize.h}
@@ -443,6 +501,7 @@ export const register: Register = on => {
           <Box flexDirection="row" alignItems="center">
             <Text weight="semibold">样式</Text>
             <Box flexGrow={1} />
+            <Button key="tube" plain dimColor={!tubeOn} label={tubeOn ? '● 试管' : '○ 试管'} onPress={() => applyTube($, !tubeOn)} />
             <Button
               key="mode"
               plain

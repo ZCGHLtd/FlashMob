@@ -1,6 +1,6 @@
 import type { ThemeSetArgs } from 'claude-code'
 
-import type { Vial, VialLimit } from '../types'
+import type { Speed, Vial, VialLimit } from '../types'
 
 /**
  * Prism Lite 面板绘制：容量瓶的 SVG 画面（试管、上下文窗口、配额），
@@ -158,9 +158,9 @@ export const CONTEXT_SIZE = { full: { w: 440, h: 244 }, slim: { w: 320, h: 244 }
 
 /**
  * 上下文画面：左侧试管列（CTX 百分比 + 试管 + token 数），右侧窗口概览、
- * 模型、分组条、图例与统计格（缓存命中 / 缓存 / 费用）。
+ * 模型与估算费用、分组条、图例与统计格（速率 / 首字 / 缓存与累计命中）。
  */
-export function contextSvg(p: Preset, v: Vial, opts: { hasTube: boolean; hasStats: boolean }): string {
+export function contextSvg(p: Preset, v: Vial, s: Speed, opts: { hasTube: boolean; hasStats: boolean }): string {
   const percent = v.percent ?? 0
   const pct = Math.round(percent)
   const used = v.tokens ?? Math.round((v.window * percent) / 100)
@@ -174,7 +174,7 @@ export function contextSvg(p: Preset, v: Vial, opts: { hasTube: boolean; hasStat
     ? `<text x="10" y="22" font-size="12" letter-spacing="1.5" font-weight="600" class="m">CTX</text>
 <text x="112" y="22" font-size="15" font-weight="700" text-anchor="end" class="t">${pct}%</text>
 ${tubeMarkup(p, percent, v.window, 34, 38, 206)}
-<text x="56" y="232" font-size="12" text-anchor="middle" class="m n">${k(used)} / ${k(v.window)}</text>
+<text x="56" y="232" font-size="12" text-anchor="middle" class="m n">${s.rate === null ? `${k(used)} / ${k(v.window)}` : `${s.rate.toFixed(1)} tok/s`}</text>
 <line x1="122" y1="6" x2="122" y2="238" class="s" stroke-width="1"/>`
     : ''
 
@@ -198,10 +198,12 @@ ${tubeMarkup(p, percent, v.window, 34, 38, 206)}
   // 大号百分比（34px 粗体）的大致宽度：每位数字约 21px，百分号约 30px，再留 8px 间距
   const pctWidth = String(pct).length * 21 + 38
 
+  // 统计格：[标题, 数值, 标题旁的小字（单位或附注）]；格子窄，单位不跟在数字后面
+  const cumulative = s.cacheTotal > 0 ? `累计 ${Math.round((s.cacheRead / s.cacheTotal) * 100)}%` : ''
   const cells = [
-    ['缓存命中', v.cacheHit === null ? '—' : `${v.cacheHit.toFixed(1)}`, v.cacheHit === null ? '' : '%'],
-    ['缓存', v.isCacheWarm === null ? '—' : v.isCacheWarm ? '热' : '已冷', ''],
-    ['会话费用', v.usd === null ? '—' : `$${v.usd.toFixed(2)}`, ''],
+    ['速率', s.rate === null ? '—' : s.rate.toFixed(1), 'tok/s'],
+    ['首字', s.ttft === null ? '—' : `${s.ttft.toFixed(2)}s`, ''],
+    ['缓存', v.cacheHit === null ? '—' : `${v.cacheHit.toFixed(1)}%`, v.isCacheWarm === false ? '已冷' : cumulative],
   ]
   const cw = w / 3
   const stats = opts.hasStats
@@ -210,8 +212,8 @@ ${tubeMarkup(p, percent, v.window, 34, 38, 206)}
 <line x1="${x0 + cw * 2}" y1="160" x2="${x0 + cw * 2}" y2="216" class="s" stroke-width="1"/>
 ${cells
   .map(
-    ([label, value, unit], i) =>
-      `<text x="${x0 + 14 + cw * i}" y="174" font-size="12.5" class="m">${label}</text><text x="${x0 + 14 + cw * i}" y="206" font-size="21" font-weight="700" class="t">${esc(value ?? '')}<tspan font-size="13" font-weight="400" class="m">${unit ?? ''}</tspan></text>`,
+    ([label, value, note], i) =>
+      `<text x="${x0 + 12 + cw * i}" y="174" font-size="12.5" class="m">${label}<tspan font-size="10.5" dx="4" opacity="0.8">${esc(note ?? '')}</tspan></text><text x="${x0 + 12 + cw * i}" y="206" font-size="21" font-weight="700" class="t">${esc(value ?? '')}</text>`,
   )
   .join('')}`
     : ''
@@ -224,6 +226,7 @@ ${tube}
 <text x="${x0 + pctWidth}" y="64" font-size="13.5" class="m">已用 · ${Math.max(0, 100 - pct)}% 剩余</text>
 <text x="${W - 6}" y="64" font-size="13.5" text-anchor="end" class="m n">${k(used)} / ${k(v.window)}</text>
 ${v.model === null ? '' : `<circle cx="${x0 + 4}" cy="86" r="4" fill="${p.accent}"/><text x="${x0 + 14}" y="91" font-size="14.5" font-weight="600" class="t">${esc(v.model)}</text>`}
+${v.usd === null ? '' : `<text x="${W - 6}" y="91" font-size="12.5" text-anchor="end" class="m">约 $${v.usd.toFixed(2)}</text>`}
 <rect x="${x0}" y="104" width="${w}" height="6" rx="3" class="k"/>
 ${segs}
 ${legend}

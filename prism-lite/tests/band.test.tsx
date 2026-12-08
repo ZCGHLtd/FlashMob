@@ -45,7 +45,7 @@ test('容量瓶一行与详情卡的分段按钮都能画出，并且能切换',
     expect((await ui.find({ type: 'Text', text: /191k\/1M/ }))?.text).toContain('191k/1M')
 
     // 分段控件：压缩阈值、样式，以及展开方式、轻量重开和两个图标按钮
-    for (const key of ['t-0', 't-80', 't-90', 's-auto', 's-warm', 's-alabaster', 'mode', 'pin', 'hide', 'compact-now']) {
+    for (const key of ['t-0', 't-80', 't-90', 's-auto', 's-warm', 's-alabaster', 'mode', 'tube', 'pin', 'hide', 'compact-now']) {
       expect(await ui.find({ key })).toBeTruthy()
     }
 
@@ -54,6 +54,12 @@ test('容量瓶一行与详情卡的分段按钮都能画出，并且能切换',
     await ui.press({ key: 't-80' })
     expect((await ui.find({ key: 't-80' }))?.props?.dimColor).toBe(false)
     await ui.press({ key: 't-0' })
+
+    // 试管开关：点一下变成关闭（变暗），再点恢复
+    expect((await ui.find({ key: 'tube' }))?.props?.label).toBe('● 试管')
+    await ui.press({ key: 'tube' })
+    expect((await ui.find({ key: 'tube' }))?.props?.label).toBe('○ 试管')
+    await ui.press({ key: 'tube' })
     await ui.unmount()
   }
 })

@@ -26,10 +26,25 @@ export type Vial = {
   limits: VialLimit[]
 }
 
+/** 出字速度：最近一次主对话请求的速率与首字延迟，以及本会话累计的缓存读取 */
+export type Speed = {
+  /** 输出速率 tok/s，未知时为 null */
+  rate: number | null
+  /** 首字延迟（秒），未知时为 null */
+  ttft: number | null
+  /** 本会话累计从缓存读取的输入 token */
+  cacheRead: number
+  /** 本会话累计的全部输入 token（含缓存读写） */
+  cacheTotal: number
+}
+
 declare module 'claude-code' {
   interface PluginState {
     'prism-lite': {
       vial: Shaped<Vial | null>
+      speed: Speed
+      /** 面板是否画试管列 */
+      showTube: boolean
       isHidden: boolean
       /** 固定展开（不依赖悬停） */
       isOpen: boolean

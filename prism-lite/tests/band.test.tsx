@@ -44,10 +44,13 @@ test('容量瓶一行与详情卡的分段按钮都能画出，并且能切换',
     expect((await ui.find({ type: 'Text', text: /^19%$/ }))?.text).toBe('19%')
     expect((await ui.find({ type: 'Text', text: /191k\/1M/ }))?.text).toContain('191k/1M')
 
-    // 分段控件：压缩阈值、样式，以及展开方式、轻量重开和两个图标按钮
-    for (const key of ['t-0', 't-80', 't-90', 's-auto', 's-warm', 's-alabaster', 'mode', 'tube', 'pin', 'hide', 'compact-now']) {
+    // 卡片主页：压缩阈值、轻量重开、⚙ 与两个图标按钮；设置页的控件此时不在
+    for (const key of ['t-0', 't-80', 't-90', 'compact-now', 'gear', 'pin', 'hide']) {
       expect(await ui.find({ key })).toBeTruthy()
     }
+    expect(await ui.find({ key: 's-warm' })).toBeFalsy()
+    // 试管 / 长条切换只在能画 Svg 的界面出现
+    expect(Boolean(await ui.find({ key: 'tube' }))).toBe(surface === 'desktop')
 
     // 选中阈值 80：该项不再变暗
     expect((await ui.find({ key: 't-80' }))?.props?.dimColor).toBe(true)
@@ -55,11 +58,48 @@ test('容量瓶一行与详情卡的分段按钮都能画出，并且能切换',
     expect((await ui.find({ key: 't-80' }))?.props?.dimColor).toBe(false)
     await ui.press({ key: 't-0' })
 
-    // 试管开关：点一下变成关闭（变暗），再点恢复
-    expect((await ui.find({ key: 'tube' }))?.props?.label).toBe('● 试管')
-    await ui.press({ key: 'tube' })
-    expect((await ui.find({ key: 'tube' }))?.props?.label).toBe('○ 试管')
-    await ui.press({ key: 'tube' })
+    if (surface === 'desktop') {
+      expect((await ui.find({ key: 'tube' }))?.props?.label).toBe('● 实体试管')
+      await ui.press({ key: 'tube' })
+      expect((await ui.find({ key: 'tube' }))?.props?.label).toBe('● 极简长条')
+      await ui.press({ key: 'tube' })
+    }
+
+    // ⚙ 进入设置页：指标、顺序、配额展示、样式与展开方式
+    await ui.press({ key: 'gear' })
+    for (const key of ['m-capsule', 'm-rate', 'o-up-speed', 'o-down-context', 'q-compact', 'q-full', 's-auto', 's-warm', 's-alabaster', 'mode']) {
+      expect(await ui.find({ key })).toBeTruthy()
+    }
+    expect(await ui.find({ key: 't-80' })).toBeFalsy()
+
+    // 勾选「生成速率」后点亮，再取消
+    expect((await ui.find({ key: 'm-rate' }))?.props?.dimColor).toBe(true)
+    await ui.press({ key: 'm-rate' })
+    expect((await ui.find({ key: 'm-rate' }))?.props?.dimColor).toBe(false)
+    await ui.press({ key: 'm-rate' })
+
+    // 「速率与性能」上移到第一位：此时它的上移按钮变暗
+    await ui.press({ key: 'o-up-speed' })
+    expect((await ui.find({ key: 'o-up-speed' }))?.props?.dimColor).toBe(true)
+    await ui.press({ key: 'o-down-speed' })
+
+    // 配额切到紧凑再切回
+    await ui.press({ key: 'q-compact' })
+    expect((await ui.find({ key: 'q-compact' }))?.props?.dimColor).toBe(false)
+    await ui.press({ key: 'q-full' })
+
+    // 取消一行里的所有指标时至少保留 1 项
+    for (const id of ['capsule', 'percent', 'tokens', 'five_hour', 'seven_day']) {
+      await ui.press({ key: `m-${id}` })
+    }
+    expect((await ui.find({ key: 'm-seven_day' }))?.props?.dimColor).toBe(false)
+    for (const id of ['capsule', 'percent', 'tokens', 'five_hour']) {
+      await ui.press({ key: `m-${id}` })
+    }
+
+    // 再点 ⚙ 回到主页
+    await ui.press({ key: 'gear' })
+    expect(await ui.find({ key: 't-80' })).toBeTruthy()
     await ui.unmount()
   }
 })

@@ -68,13 +68,13 @@ async function drain($: Engine, input: TurnStepInput) {
   }
 }
 
-/** 面板里上下文画面的 SVG 源码 */
+/** 面板里全部 SVG 的源码（试管、概览、统计格、配额……）拼在一起 */
 async function panelSvg($: Engine): Promise<string> {
   const ui = await $.ui.mount(BAND)
-  const svg = await ui.find({ type: 'Svg' })
+  const svgs = await ui.findAll({ type: 'Svg' })
   await ui.unmount()
 
-  return String(svg?.props?.source ?? '')
+  return svgs.map(svg => String(svg.props?.source ?? '')).join(' ')
 }
 
 test('出字速度钩子原样转发输出流，面板画出首字延迟、速率与累计缓存', async ($, on) => {
@@ -90,9 +90,9 @@ test('出字速度钩子原样转发输出流，面板画出首字延迟、速�
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
   const svg = await panelSvg($)
-  // 速率 200 tok / 2s = 100.0；首字 1.00s；累计缓存 900 / 1000 = 90%
+  // 速率 200 tok / 2s = 100.0；首字 1.00 秒；累计缓存 900 / 1000 = 90%
   expect(svg).toContain('100.0')
-  expect(svg).toContain('1.00s')
+  expect(svg).toMatch(/>1\.00<tspan[^>]*>s</)
   expect(svg).toContain('累计 90%')
 })
 

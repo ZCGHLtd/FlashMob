@@ -54,6 +54,14 @@ declare module 'claude-code' {
       mode: string
       /** 自动压缩阈值（百分比），0 表示关闭 */
       autoCompact: number
+      /** 卡片是否切到 ⚙ 设置页 */
+      isSettings: boolean
+      /** 提示框上方一行显示的指标 id，至少 1 项 */
+      metrics: string[]
+      /** 卡片三个区块的顺序：context / speed / quota */
+      order: string[]
+      /** 配额展示：compact 只画用得最多的窗口 / full 5h + 每周 */
+      quotaMode: string
     }
   }
 }

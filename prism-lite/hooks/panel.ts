@@ -153,92 +153,109 @@ const MOTION = `.bb{fill:#fff;opacity:.5;animation-name:rise;animation-timing-fu
 @keyframes wave{from{transform:translateX(-2px)}to{transform:translateX(2px)}}
 @keyframes glow{from{opacity:.35}to{opacity:.65}}`
 
-/** 上下文画面的尺寸 */
-export const CONTEXT_SIZE = { full: { w: 440, h: 244 }, slim: { w: 320, h: 244 }, compact: { w: 320, h: 140 } }
+/** 右侧单列的宽度：桌面端提示框列约 590px，放在 120px 的试管列旁边 */
+export const COL_W = 400
 
-/**
- * 上下文画面：左侧试管列（CTX 百分比 + 试管 + token 数），右侧窗口概览、
- * 模型与估算费用、分组条、图例与统计格（速率 / 首字 / 缓存与累计命中）。
- */
-export function contextSvg(p: Preset, v: Vial, s: Speed, opts: { hasTube: boolean; hasStats: boolean }): string {
+/** 试管列的尺寸 */
+export const TUBE_SIZE = { w: 120, h: 330 }
+
+/** 试管列：CTX 百分比 + 竖向玻璃试管 + 底部速率（未知时显示 token 数） */
+export function tubeSvg(p: Preset, v: Vial, s: Speed): string {
+  const percent = v.percent ?? 0
+  const used = v.tokens ?? Math.round((v.window * percent) / 100)
+  const top = 44
+  const bottom = 290
+  const rise = Math.max(16, ((bottom - top - 6) * percent) / 100 - 4)
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${TUBE_SIZE.w} ${TUBE_SIZE.h}" width="${TUBE_SIZE.w}" height="${TUBE_SIZE.h}">
+<style>${css(p)}${MOTION}@keyframes rise{from{transform:translateY(0);opacity:.6}to{transform:translateY(-${rise}px);opacity:0}}</style>
+<text x="8" y="24" font-size="12" letter-spacing="1.5" font-weight="600" class="m">CTX</text>
+<text x="112" y="24" font-size="15" font-weight="700" text-anchor="end" class="t">${Math.round(percent)}%</text>
+${tubeMarkup(p, percent, v.window, 22, top, bottom)}
+<line x1="119.5" y1="0" x2="119.5" y2="${TUBE_SIZE.h}" class="s" stroke-width="1"/>
+<text x="60" y="318" font-size="12" text-anchor="middle" class="m n">${s.rate === null ? `${k(used)} / ${k(v.window)}` : `${s.rate.toFixed(1)} tok/s`}</text>
+</svg>`
+}
+
+/** 概览画面的高度 */
+export const OVERVIEW_H = 112
+
+/** 上下文概览：大号百分比与 token 数、模型与估算费用、分组条与图例 */
+export function overviewSvg(p: Preset, v: Vial): string {
+  const W = COL_W
   const percent = v.percent ?? 0
   const pct = Math.round(percent)
   const used = v.tokens ?? Math.round((v.window * percent) / 100)
-  const size = opts.hasTube ? CONTEXT_SIZE.full : opts.hasStats ? CONTEXT_SIZE.slim : CONTEXT_SIZE.compact
-  const W = size.w
-  const x0 = opts.hasTube ? 134 : 4
-  const w = W - x0 - 6
-  const level = levelHex(percent)
-
-  const tube = opts.hasTube
-    ? `<text x="10" y="22" font-size="12" letter-spacing="1.5" font-weight="600" class="m">CTX</text>
-<text x="112" y="22" font-size="15" font-weight="700" text-anchor="end" class="t">${pct}%</text>
-${tubeMarkup(p, percent, v.window, 34, 38, 206)}
-<text x="56" y="232" font-size="12" text-anchor="middle" class="m n">${s.rate === null ? `${k(used)} / ${k(v.window)}` : `${s.rate.toFixed(1)} tok/s`}</text>
-<line x1="122" y1="6" x2="122" y2="238" class="s" stroke-width="1"/>`
-    : ''
-
-  // 分组条：按窗口比例画三段，其余为底槽
-  let bx = x0
+  // 32px 粗体百分比的大致宽度：每位数字约 19.5px，百分号约 28px，再留 6px
+  const pctWidth = String(pct).length * 19.5 + 34
+  let bx = 0
   const segs = v.groups
     .map((g, i) => {
       if (g.tokens <= 0) {
         return ''
       }
-      const gw = Math.max(4, (g.tokens / v.window) * w)
-      const seg = `<rect x="${bx}" y="104" width="${gw}" height="6" rx="3" fill="${p.groups[i] ?? p.accent}"/>`
+      const gw = Math.max(4, (g.tokens / v.window) * W)
+      const seg = `<rect x="${bx}" y="74" width="${gw}" height="6" rx="3" fill="${p.groups[i] ?? p.accent}"/>`
       bx += gw + 3
 
       return seg
     })
     .join('')
   const legend = v.groups
-    .map((g, i) => `<circle cx="${x0 + 5 + i * 92}" cy="129" r="4" fill="${p.groups[i] ?? p.accent}"/><text x="${x0 + 14 + i * 92}" y="133.5" font-size="12.5" class="m">${esc(g.name)} <tspan class="n">${k(g.tokens)}</tspan></text>`)
+    .map(
+      (g, i) =>
+        `<circle cx="${5 + i * 96}" cy="97" r="4" fill="${p.groups[i] ?? p.accent}"/><text x="${14 + i * 96}" y="101.5" font-size="12.5" class="m">${esc(g.name)} <tspan class="n">${k(g.tokens)}</tspan></text>`,
+    )
     .join('')
-  // 大号百分比（34px 粗体）的大致宽度：每位数字约 21px，百分号约 30px，再留 8px 间距
-  const pctWidth = String(pct).length * 21 + 38
 
-  // 统计格：[标题, 数值, 标题旁的小字（单位或附注）]；格子窄，单位不跟在数字后面
-  const cumulative = s.cacheTotal > 0 ? `累计 ${Math.round((s.cacheRead / s.cacheTotal) * 100)}%` : ''
-  const cells = [
-    ['速率', s.rate === null ? '—' : s.rate.toFixed(1), 'tok/s'],
-    ['首字', s.ttft === null ? '—' : `${s.ttft.toFixed(2)}s`, ''],
-    ['缓存', v.cacheHit === null ? '—' : `${v.cacheHit.toFixed(1)}%`, v.isCacheWarm === false ? '已冷' : cumulative],
-  ]
-  const cw = w / 3
-  const stats = opts.hasStats
-    ? `<rect x="${x0}" y="148" width="${w}" height="80" rx="10" class="c s" stroke-width="1"/>
-<line x1="${x0 + cw}" y1="160" x2="${x0 + cw}" y2="216" class="s" stroke-width="1"/>
-<line x1="${x0 + cw * 2}" y1="160" x2="${x0 + cw * 2}" y2="216" class="s" stroke-width="1"/>
-${cells
-  .map(
-    ([label, value, note], i) =>
-      `<text x="${x0 + 12 + cw * i}" y="174" font-size="12.5" class="m">${label}<tspan font-size="10.5" dx="4" opacity="0.8">${esc(note ?? '')}</tspan></text><text x="${x0 + 12 + cw * i}" y="206" font-size="21" font-weight="700" class="t">${esc(value ?? '')}</text>`,
-  )
-  .join('')}`
-    : ''
-
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${size.h}" width="${W}" height="${size.h}">
-<style>${css(p)}${MOTION}${opts.hasTube ? `@keyframes rise{from{transform:translateY(0);opacity:.6}to{transform:translateY(-${Math.max(16, ((206 - 38 - 6) * percent) / 100 - 4)}px);opacity:0}}` : ''}</style>
-${tube}
-<text x="${x0}" y="24" font-size="15.5" font-weight="700" class="t">上下文窗口</text>
-<text x="${x0}" y="66" font-size="34" font-weight="700" fill="${level}">${pct}%</text>
-<text x="${x0 + pctWidth}" y="64" font-size="13.5" class="m">已用 · ${Math.max(0, 100 - pct)}% 剩余</text>
-<text x="${W - 6}" y="64" font-size="13.5" text-anchor="end" class="m n">${k(used)} / ${k(v.window)}</text>
-${v.model === null ? '' : `<circle cx="${x0 + 4}" cy="86" r="4" fill="${p.accent}"/><text x="${x0 + 14}" y="91" font-size="14.5" font-weight="600" class="t">${esc(v.model)}</text>`}
-${v.usd === null ? '' : `<text x="${W - 6}" y="91" font-size="12.5" text-anchor="end" class="m">约 $${v.usd.toFixed(2)}</text>`}
-<rect x="${x0}" y="104" width="${w}" height="6" rx="3" class="k"/>
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${OVERVIEW_H}" width="${W}" height="${OVERVIEW_H}">
+<style>${css(p)}</style>
+<text x="0" y="34" font-size="32" font-weight="700" fill="${levelHex(percent)}">${pct}%</text>
+<text x="${pctWidth}" y="32" font-size="13.5" class="m">已用 · ${Math.max(0, 100 - pct)}% 剩余</text>
+<text x="${W}" y="32" font-size="13.5" text-anchor="end" class="m n">${k(used)} / ${k(v.window)}</text>
+${v.model === null ? '' : `<circle cx="4" cy="55" r="4" fill="${p.accent}"/><text x="14" y="60" font-size="14.5" font-weight="600" class="t">${esc(v.model)}</text>`}
+${v.usd === null ? '' : `<text x="${W}" y="60" font-size="12.5" text-anchor="end" class="m">约 $${v.usd.toFixed(2)}</text>`}
+<rect x="0" y="74" width="${W}" height="6" rx="3" class="k"/>
 ${segs}
 ${legend}
-${stats}
 </svg>`
 }
 
-/** 配额画面的宽度 */
-export const QUOTA_W = 236
+/** 统计格的高度 */
+export const STATS_H = 66
 
-/** 配额进度条宽度：左边留 62 给名称，右边留 88 给「19% · 3d22h」 */
-const QUOTA_BAR = QUOTA_W - 62 - 88
+/** 速率与性能：速率 / 首字 / 缓存三格，数值后跟单位或附注 */
+export function statsSvg(p: Preset, v: Vial, s: Speed): string {
+  const W = COL_W
+  const cw = W / 3
+  const cumulative = s.cacheTotal > 0 ? `累计 ${Math.round((s.cacheRead / s.cacheTotal) * 100)}%` : ''
+  const cells: [string, string, string][] = [
+    ['速率', s.rate === null ? '—' : s.rate.toFixed(1), s.rate === null ? '' : 'tok/s'],
+    ['首字', s.ttft === null ? '—' : s.ttft.toFixed(2), s.ttft === null ? '' : 's'],
+    ['缓存', v.cacheHit === null ? '—' : `${v.cacheHit.toFixed(1)}%`, v.isCacheWarm === false ? '已冷' : cumulative],
+  ]
+
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${STATS_H}" width="${W}" height="${STATS_H}">
+<style>${css(p)}</style>
+<rect x="0.5" y="0.5" width="${W - 1}" height="${STATS_H - 1}" rx="10" class="c s" stroke-width="1"/>
+<line x1="${cw}" y1="12" x2="${cw}" y2="${STATS_H - 12}" class="s" stroke-width="1"/>
+<line x1="${cw * 2}" y1="12" x2="${cw * 2}" y2="${STATS_H - 12}" class="s" stroke-width="1"/>
+${cells
+  .map(
+    ([label, value, note], i) =>
+      `<text x="${14 + cw * i}" y="24" font-size="12.5" class="m">${label}</text><text x="${14 + cw * i}" y="50" font-size="19" font-weight="700" class="t">${esc(value)}<tspan font-size="11" font-weight="400" dx="5" class="m">${esc(note)}</tspan></text>`,
+  )
+  .join('')}
+</svg>`
+}
+
+/** 分区之间的细分隔线 */
+export function sepSvg(p: Preset): string {
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${COL_W} 9" width="${COL_W}" height="9">
+<style>${css(p)}</style>
+<line x1="0" y1="4.5" x2="${COL_W}" y2="4.5" class="s" stroke-width="1"/>
+</svg>`
+}
 
 /** 配额徽章：充裕 / 适中 / 紧张 */
 function badge(limits: VialLimit[]): { text: string; color: string } {
@@ -247,15 +264,23 @@ function badge(limits: VialLimit[]): { text: string; color: string } {
   return worst >= 85 ? { text: '紧张', color: LEVEL.bad } : worst >= 60 ? { text: '适中', color: LEVEL.warn } : { text: '充裕', color: LEVEL.ok }
 }
 
-/** 配额画面：标题 + 徽章，每个窗口一行「名称 · 进度条 · 百分比 · 剩余时间」 */
-export function quotaSvg(p: Preset, limits: VialLimit[], now: number): { source: string; height: number } {
+/**
+ * 配额画面：标题 + 徽章，每个窗口一行「名称 · 进度条 · 百分比 · 剩余时间」；
+ * 紧凑模式只画用得最多的那个窗口。
+ */
+export function quotaSvg(p: Preset, limits: VialLimit[], now: number, isCompact: boolean): { source: string; height: number } {
+  const W = COL_W
   const names: Record<string, string> = { five_hour: '5h 窗口', seven_day: '周额度' }
-  const height = 38 + Math.max(1, limits.length) * 28
+  const worst = limits.reduce<VialLimit | undefined>((a, l) => (a === undefined || l.percentUsed > a.percentUsed ? l : a), undefined)
+  const shown = isCompact && worst !== undefined ? [worst] : limits
+  const height = 38 + Math.max(1, shown.length) * 28
   const b = badge(limits)
+  // 名称占 70，右侧留 112 给「19% · 3d22h」
+  const barW = W - 70 - 112
   const rows =
-    limits.length === 0
+    shown.length === 0
       ? `<text x="0" y="58" font-size="12.5" class="m">暂无配额读数</text>`
-      : limits
+      : shown
           .map((l, i) => {
             const y = 56 + i * 28
             const used = Math.max(0, Math.min(100, l.percentUsed))
@@ -263,16 +288,16 @@ export function quotaSvg(p: Preset, limits: VialLimit[], now: number): { source:
             const fill = used >= 85 ? LEVEL.bad : used >= 60 ? LEVEL.warn : p.accent
 
             return `<text x="0" y="${y + 4.5}" font-size="12.5" class="m">${esc(names[l.kind] ?? l.kind)}</text>
-<rect x="62" y="${y - 3}" width="${QUOTA_BAR}" height="6" rx="3" class="k"/>
-<rect x="62" y="${y - 3}" width="${Math.max(3, (QUOTA_BAR * used) / 100)}" height="6" rx="3" fill="url(#qa${i})"/>
-<text x="${QUOTA_W}" y="${y + 4.5}" font-size="13" font-weight="700" text-anchor="end" class="t">${Math.round(used)}%<tspan font-weight="400" class="m">${rest === '' ? '' : ` · ${rest}`}</tspan></text>
+<rect x="70" y="${y - 3}" width="${barW}" height="6" rx="3" class="k"/>
+<rect x="70" y="${y - 3}" width="${Math.max(3, (barW * used) / 100)}" height="6" rx="3" fill="url(#qa${i})"/>
+<text x="${W}" y="${y + 4.5}" font-size="13" font-weight="700" text-anchor="end" class="t">${Math.round(used)}%<tspan font-weight="400" class="m">${rest === '' ? '' : ` · ${rest}`}</tspan></text>
 <linearGradient id="qa${i}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${fill}" stop-opacity="0.75"/><stop offset="1" stop-color="${fill}"/></linearGradient>`
           })
           .join('')
 
   return {
     height,
-    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${QUOTA_W} ${height}" width="${QUOTA_W}" height="${height}">
+    source: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${height}" width="${W}" height="${height}">
 <style>${css(p)}</style>
 <text x="0" y="22" font-size="15.5" font-weight="700" class="t">配额</text>
 <rect x="44" y="7" width="46" height="21" rx="10.5" fill="${b.color}" fill-opacity="0.14" stroke="${b.color}" stroke-opacity="0.45"/>

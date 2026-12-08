@@ -235,7 +235,10 @@ ${stats}
 }
 
 /** 配额画面的宽度 */
-export const QUOTA_W = 280
+export const QUOTA_W = 236
+
+/** 配额进度条宽度：左边留 62 给名称，右边留 88 给「19% · 3d22h」 */
+const QUOTA_BAR = QUOTA_W - 62 - 88
 
 /** 配额徽章：充裕 / 适中 / 紧张 */
 function badge(limits: VialLimit[]): { text: string; color: string } {
@@ -260,8 +263,8 @@ export function quotaSvg(p: Preset, limits: VialLimit[], now: number): { source:
             const fill = used >= 85 ? LEVEL.bad : used >= 60 ? LEVEL.warn : p.accent
 
             return `<text x="0" y="${y + 4.5}" font-size="12.5" class="m">${esc(names[l.kind] ?? l.kind)}</text>
-<rect x="62" y="${y - 3}" width="118" height="6" rx="3" class="k"/>
-<rect x="62" y="${y - 3}" width="${Math.max(3, (118 * used) / 100)}" height="6" rx="3" fill="url(#qa${i})"/>
+<rect x="62" y="${y - 3}" width="${QUOTA_BAR}" height="6" rx="3" class="k"/>
+<rect x="62" y="${y - 3}" width="${Math.max(3, (QUOTA_BAR * used) / 100)}" height="6" rx="3" fill="url(#qa${i})"/>
 <text x="${QUOTA_W}" y="${y + 4.5}" font-size="13" font-weight="700" text-anchor="end" class="t">${Math.round(used)}%<tspan font-weight="400" class="m">${rest === '' ? '' : ` · ${rest}`}</tspan></text>
 <linearGradient id="qa${i}" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="${fill}" stop-opacity="0.75"/><stop offset="1" stop-color="${fill}"/></linearGradient>`
           })

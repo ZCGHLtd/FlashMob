@@ -171,8 +171,6 @@ const THRESHOLDS = [0, 75, 80, 85, 90]
 /** 完整面板大约需要的行数（含边框与内边距），不足时用紧凑面板，避免提示框上方出现滚动条 */
 const FULL_ROWS = 15
 
-/** 桌面端一列大约的像素宽度，用来判断放不放得下试管列 */
-const COL_PX = 8
 
 /** 上下文分类到分组（系统 / 工具 / 消息）的映射 */
 const GROUP_OF: Partial<Record<ContextCategoryId, number>> = {
@@ -383,12 +381,12 @@ export const register: Register = on => {
 
     // 面板尺寸：行数不够用紧凑面板；宽度不够去掉试管列，再不够就上下排
     const budget = Math.max(0, e.props.scroll.bodyRows - 2)
-    const isCompact = budget < FULL_ROWS
-    const px = e.props.bodyColumns * COL_PX
+    // 桌面端报的行数是固定小值（实测 maxRows=12），不代表真实像素高度，只在终端按行数降级
+    const isCompact = e.surface === 'terminal' && budget < FULL_ROWS
     const tubeOn = await read($, showTube)
-    const hasTube = tubeOn && !isCompact && px >= CONTEXT_SIZE.full.w + QUOTA_W + 64
+    // 宽度不再按列数估算（桌面端列宽与终端不同）：卡片自行换行，放不下时配额列落到下方
+    const hasTube = tubeOn && !isCompact
     const s = await read($, speed)
-    const isStacked = px < CONTEXT_SIZE.slim.w + QUOTA_W + 64
 
     /** 等宽分段控件：每项一个圆角格，选中格用强调色描边 */
     const segmented = <T extends string | number>(
@@ -521,8 +519,10 @@ export const register: Register = on => {
           display={pinned ? 'flex' : 'none'}
           hover={pinned || isClick ? undefined : { display: 'flex' }}
           overflow="hidden"
-          flexDirection={isStacked ? 'column' : 'row'}
-          gap="lg"
+          flexDirection="row"
+          flexWrap="wrap"
+          alignItems="flex-start"
+          gap="md"
           padding="md"
           marginBottom="xs"
           borderStyle="round"

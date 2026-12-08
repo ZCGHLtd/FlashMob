@@ -684,9 +684,10 @@ export const register: Register = on => {
       </Box>
     )
 
-    // 右侧单列：标题行，之后是设置页，或按顺序排开的区块与自动压缩
+    // 右侧单列：标题行，之后是设置页，或按顺序排开的区块与自动压缩。
+    // 不设 width：Box 的宽度按字符格计，桌面端写 400 会撑成 400 格而整列换到试管下方；列宽由 400px 的画面撑开
     const column = (
-      <Box flexDirection="column" gap="sm" width={Svg !== null ? COL_W : undefined}>
+      <Box flexDirection="column" gap="sm" flexShrink={0}>
         {header}
         {inSettings ? settingsView : ordered.flatMap(block => [block, sep()])}
         {!inSettings && compactBlock}

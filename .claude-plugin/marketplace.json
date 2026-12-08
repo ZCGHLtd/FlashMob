@@ -1,0 +1,11 @@
+{
+  "name": "flashmob",
+  "owner": { "name": "ZCGHLtd" },
+  "plugins": [
+    {
+      "name": "prism-lite",
+      "source": "./prism-lite",
+      "description": "Obsidian Prism 风格的 Claude 桌面主题 + 提示框上方的上下文容量瓶面板"
+    }
+  ]
+}

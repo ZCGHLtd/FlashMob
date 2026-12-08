@@ -1,0 +1,7 @@
+{
+  "name": "prism-lite",
+  "version": "0.1.0",
+  "description": "Obsidian Prism 风格：五套主题 + 提示框上方的上下文容量瓶面板",
+  "license": "Apache-2.0",
+  "types": "./types/index.d.ts"
+}

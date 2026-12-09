@@ -26,7 +26,23 @@ const USAGE = {
   cost: { usd: 2.45 },
 }
 
-test('容量瓶一行与详情卡的分段按钮都能画出，并且能切换', async ($, on) => {
+/** 设置窗格的挂载参数 */
+const SETTINGS = {
+  plugin: 'prism-lite',
+  component: 'Pane',
+  requestId: 'prism-settings',
+  props: {
+    title: 'Prism 设置',
+    isFocused: false,
+    bodyColumns: 60,
+    placement: 'dock',
+    scroll: { offset: 0, bodyRows: 40 },
+    view: {},
+  },
+} as const
+
+test('容量瓶一行、详情卡与设置窗格都能画出，并且能切换', async ($, on) => {
+  let opened = ''
   on('theme.set', () => ({ value: { isDrawn: true, requestId: 'prism-theme' } }))
   on('store.get', () => ({ value: undefined }))
   on('store.set', () => ({ value: { isSet: true, version: 1 } }))
@@ -34,6 +50,10 @@ test('容量瓶一行与详情卡的分段按钮都能画出，并且能切换',
   on('session.usage', () => ({ value: USAGE }))
   on('session.start', (_, e) => ({ cwd: e.cwd }))
   on('clock.now', () => ({ value: Date.parse('2098-12-31T20:00:00Z') }))
+  on('ui.open', (_, e) => {
+    opened = e.id
+    return { value: { isPlaced: true } }
+  })
 
   await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
 
@@ -44,62 +64,76 @@ test('容量瓶一行与详情卡的分段按钮都能画出，并且能切换',
     expect((await ui.find({ type: 'Text', text: /^19%$/ }))?.text).toBe('19%')
     expect((await ui.find({ type: 'Text', text: /191k\/1M/ }))?.text).toContain('191k/1M')
 
-    // 卡片主页：压缩阈值、轻量重开、⚙ 与两个图标按钮；设置页的控件此时不在
-    for (const key of ['t-0', 't-80', 't-90', 'compact-now', 'gear', 'pin', 'hide']) {
+    // 卡片：循环切换的阈值按钮、轻量重开、⚙ 与两个图标按钮；五格阈值与设置项不在卡片里
+    for (const key of ['threshold', 'compact-now', 'gear', 'pin', 'hide']) {
       expect(await ui.find({ key })).toBeTruthy()
     }
-    expect(await ui.find({ key: 's-warm' })).toBeFalsy()
+    for (const key of ['t-80', 's-warm']) {
+      expect(await ui.find({ key })).toBeFalsy()
+    }
     // 试管 / 长条切换只在能画 Svg 的界面出现
     expect(Boolean(await ui.find({ key: 'tube' }))).toBe(surface === 'desktop')
 
-    // 选中阈值 80：该项不再变暗
-    expect((await ui.find({ key: 't-80' }))?.props?.dimColor).toBe(true)
-    await ui.press({ key: 't-80' })
-    expect((await ui.find({ key: 't-80' }))?.props?.dimColor).toBe(false)
-    await ui.press({ key: 't-0' })
+    // 阈值按钮循环：关闭 → 75% → 80% → 85% → 90% → 关闭
+    expect((await ui.find({ key: 'threshold' }))?.props?.label).toBe('关闭 ⇄')
+    for (const label of ['75% ⇄', '80% ⇄', '85% ⇄', '90% ⇄', '关闭 ⇄']) {
+      await ui.press({ key: 'threshold' })
+      expect((await ui.find({ key: 'threshold' }))?.props?.label).toBe(label)
+    }
 
     if (surface === 'desktop') {
       expect((await ui.find({ key: 'tube' }))?.props?.label).toBe('● 实体试管')
       await ui.press({ key: 'tube' })
       expect((await ui.find({ key: 'tube' }))?.props?.label).toBe('● 极简长条')
       await ui.press({ key: 'tube' })
+      // 横排三列：试管 + 两列区块里的概览、统计格、配额
+      expect(await ui.findAll({ type: 'Svg' })).toHaveLength(5)
     }
 
-    // ⚙ 进入设置页：指标、顺序、配额展示、样式与展开方式
+    // ⚙ 打开设置窗格
+    opened = ''
     await ui.press({ key: 'gear' })
-    for (const key of ['m-capsule', 'm-rate', 'o-up-speed', 'o-down-context', 'q-compact', 'q-full', 's-auto', 's-warm', 's-alabaster', 'mode']) {
-      expect(await ui.find({ key })).toBeTruthy()
+    expect(opened).toBe('prism-settings')
+    await ui.unmount()
+  }
+
+  for (const surface of ['terminal', 'desktop'] as const) {
+    const pane = await $.ui.mount({ ...SETTINGS, surface })
+
+    for (const key of ['t-0', 't-80', 't-90', 'm-capsule', 'm-rate', 'o-up-speed', 'o-down-context', 'q-compact', 'q-full', 'tube-on', 'tube-off', 'mode-hover', 'mode-click', 's-auto', 's-warm', 's-alabaster']) {
+      expect(await pane.find({ key })).toBeTruthy()
     }
-    expect(await ui.find({ key: 't-80' })).toBeFalsy()
+
+    // 选中阈值 80：该项不再变暗
+    expect((await pane.find({ key: 't-80' }))?.props?.dimColor).toBe(true)
+    await pane.press({ key: 't-80' })
+    expect((await pane.find({ key: 't-80' }))?.props?.dimColor).toBe(false)
+    await pane.press({ key: 't-0' })
 
     // 勾选「生成速率」后点亮，再取消
-    expect((await ui.find({ key: 'm-rate' }))?.props?.dimColor).toBe(true)
-    await ui.press({ key: 'm-rate' })
-    expect((await ui.find({ key: 'm-rate' }))?.props?.dimColor).toBe(false)
-    await ui.press({ key: 'm-rate' })
+    expect((await pane.find({ key: 'm-rate' }))?.props?.dimColor).toBe(true)
+    await pane.press({ key: 'm-rate' })
+    expect((await pane.find({ key: 'm-rate' }))?.props?.dimColor).toBe(false)
+    await pane.press({ key: 'm-rate' })
 
     // 「速率与性能」上移到第一位：此时它的上移按钮变暗
-    await ui.press({ key: 'o-up-speed' })
-    expect((await ui.find({ key: 'o-up-speed' }))?.props?.dimColor).toBe(true)
-    await ui.press({ key: 'o-down-speed' })
+    await pane.press({ key: 'o-up-speed' })
+    expect((await pane.find({ key: 'o-up-speed' }))?.props?.dimColor).toBe(true)
+    await pane.press({ key: 'o-down-speed' })
 
     // 配额切到紧凑再切回
-    await ui.press({ key: 'q-compact' })
-    expect((await ui.find({ key: 'q-compact' }))?.props?.dimColor).toBe(false)
-    await ui.press({ key: 'q-full' })
+    await pane.press({ key: 'q-compact' })
+    expect((await pane.find({ key: 'q-compact' }))?.props?.dimColor).toBe(false)
+    await pane.press({ key: 'q-full' })
 
     // 取消一行里的所有指标时至少保留 1 项
     for (const id of ['capsule', 'percent', 'tokens', 'five_hour', 'seven_day']) {
-      await ui.press({ key: `m-${id}` })
+      await pane.press({ key: `m-${id}` })
     }
-    expect((await ui.find({ key: 'm-seven_day' }))?.props?.dimColor).toBe(false)
+    expect((await pane.find({ key: 'm-seven_day' }))?.props?.dimColor).toBe(false)
     for (const id of ['capsule', 'percent', 'tokens', 'five_hour']) {
-      await ui.press({ key: `m-${id}` })
+      await pane.press({ key: `m-${id}` })
     }
-
-    // 再点 ⚙ 回到主页
-    await ui.press({ key: 'gear' })
-    expect(await ui.find({ key: 't-80' })).toBeTruthy()
-    await ui.unmount()
+    await pane.unmount()
   }
 })

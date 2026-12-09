@@ -3,7 +3,7 @@ import type { ContextCategoryId, EngineInterface, Register, RenderChildren, Them
 
 import type { Vial, VialGroup, VialLimit } from '../types'
 import { makeColors } from './make-colors.js'
-import { bar, capsuleSvg, COL_W, k, left, levelColor, OVERVIEW_H, overviewSvg, quotaSvg, sepSvg, STATS_H, statsSvg, TUBE_SIZE, tubeSvg } from './panel'
+import { bar, capsuleSvg, COLS, k, left, levelColor, OVERVIEW_H, overviewSvg, quotaSvg, STATS_H, statsSvg, TUBE_SIZE, tubeSvg } from './panel'
 import type { Panel, Preset } from './panel'
 
 /**
@@ -161,7 +161,6 @@ const style = atom({ plugin: 'prism-lite', key: 'style' } as const, 'auto')
 const mode = atom({ plugin: 'prism-lite', key: 'mode' } as const, 'hover')
 const speed = atom({ plugin: 'prism-lite', key: 'speed' } as const, { rate: null, ttft: null, cacheRead: 0, cacheTotal: 0 })
 const showTube = atom({ plugin: 'prism-lite', key: 'showTube' } as const, true)
-const isSettings = atom({ plugin: 'prism-lite', key: 'isSettings' } as const, false)
 
 /** 提示框上方一行可选的指标，按此顺序显示 */
 const METRICS: Record<string, string> = {
@@ -297,6 +296,69 @@ function parseList(saved: unknown, valid: string[]): string[] {
   return typeof saved === 'string' ? saved.split(',').filter(id => valid.includes(id)) : []
 }
 
+/** ⚙ 设置窗格的 id */
+const SETTINGS_PANE = 'prism-settings'
+
+/** 打开设置窗格；界面放不下窗格时提示 */
+async function openSettings($: EngineInterface): Promise<void> {
+  const opened = await $.ui.open({ id: SETTINGS_PANE, title: 'Prism 设置' })
+
+  if (!opened.isPlaced) {
+    $.ui.toast('当前界面放不下设置窗格')
+  }
+}
+
+/** 阈值文字：0 为「关闭」 */
+function thresholdLabel(t: number): string {
+  return t === 0 ? '关闭' : `${t}%`
+}
+
+/** 下一个阈值：关闭 → 75% → … → 90% → 关闭 */
+function nextThreshold(t: number): number {
+  return THRESHOLDS[(THRESHOLDS.indexOf(t) + 1) % THRESHOLDS.length] ?? 0
+}
+
+/** 配额短写：5h 39% / 周 19% */
+function limitText(l: VialLimit): string {
+  return `${l.kind === 'five_hour' ? '5h' : l.kind === 'seven_day' ? '周' : l.kind} ${Math.round(l.percentUsed)}%`
+}
+
+/** 卡片与设置窗格共用的控件：等宽分段控件与圆角小按钮 */
+function controlsOf({ Box, Button }: ReturnType<EngineInterface['ui']['resolve']>, p: Preset, panel: Partial<Panel>) {
+  /** 等宽分段控件：每项一个圆角格，选中格用强调色描边 */
+  const segmented = <T extends string | number>(
+    prefix: string,
+    items: readonly T[],
+    selected: T,
+    label: (item: T) => string,
+    onPick: (item: T) => unknown,
+  ) => (
+    <Box flexDirection="row" gap="xs">
+      {items.map(item => (
+        <Box
+          flexGrow={1}
+          justifyContent="center"
+          alignItems="center"
+          borderStyle="round"
+          borderColor={item === selected ? p.accent : panel.border}
+          backgroundColor={item === selected ? panel.selBg : panel.cell}
+        >
+          <Button key={`${prefix}-${String(item)}`} plain dimColor={item !== selected} label={label(item)} onPress={() => onPick(item)} />
+        </Box>
+      ))}
+    </Box>
+  )
+
+  /** 圆角小按钮：选中时强调色描边，未选中时文字变暗 */
+  const chip = (key: string, label: string, isOn: boolean, onPress: () => unknown) => (
+    <Box borderStyle="round" borderColor={isOn ? p.accent : panel.border} backgroundColor={isOn ? panel.selBg : panel.cell} paddingX="xs">
+      <Button key={key} plain dimColor={!isOn} label={label} onPress={onPress} />
+    </Box>
+  )
+
+  return { segmented, chip }
+}
+
 export const register: Register = on => {
   let isCompacting = false
 
@@ -319,7 +381,7 @@ export const register: Register = on => {
     await applyStyle($, typeof saved === 'string' ? saved : 'auto')
     await $.command.register({
       name: 'prism',
-      description: '切换 Prism 样式：auto / obsidian / warm / crystal / alabaster；hover / click 切换展开方式；tube 开关试管；show 重新显示',
+      description: '切换 Prism 样式：auto / obsidian / warm / crystal / alabaster；hover / click 切换展开方式；tube 开关试管；settings 打开设置；show 重新显示',
     })
     await refresh($)
 
@@ -334,6 +396,11 @@ export const register: Register = on => {
       const current = await read($, style)
 
       return { text: `容量瓶已显示。当前样式：${preset(current).name}。可选：${STYLE_IDS.join(' / ')}` }
+    }
+    if (arg === 'settings') {
+      await openSettings($)
+
+      return { text: '已打开 Prism 设置' }
     }
     if (arg === 'tube') {
       const isOn = !(await read($, showTube))
@@ -422,7 +489,8 @@ export const register: Register = on => {
       return next(e)
     }
 
-    const { Box, Button, Text } = $.ui.resolve(e)
+    const els = $.ui.resolve(e)
+    const { Box, Button, Text } = els
     // 终端没有 Svg：画面部分改用文字
     const Svg = e.surface === 'terminal' ? null : $.ui.resolve(e).Svg
     const pinned = await read($, isOpen)
@@ -438,49 +506,16 @@ export const register: Register = on => {
     const shown = await read($, metrics)
     const sectionOrder = await read($, order)
     const isQuotaCompact = (await read($, quotaMode)) === 'compact'
-    const inSettings = await read($, isSettings)
     const percent = v.percent
     const pct = Math.round(percent)
     const color = levelColor(percent)
     const used = v.tokens ?? Math.round((v.window * percent) / 100)
-    const limitText = (l: VialLimit) => `${l.kind === 'five_hour' ? '5h' : l.kind === 'seven_day' ? '周' : l.kind} ${Math.round(l.percentUsed)}%`
     const short = v.limits.map(limitText).join(' · ')
 
     // 终端行数不够时用紧凑卡片（不画统计格）；桌面端报的行数是固定小值（实测 maxRows=12），不按它降级
     const budget = Math.max(0, e.props.scroll.bodyRows - 2)
     const isCompact = e.surface === 'terminal' && budget < FULL_ROWS
     const hasTube = Svg !== null && tubeOn
-
-    /** 等宽分段控件：每项一个圆角格，选中格用强调色描边 */
-    const segmented = <T extends string | number>(
-      prefix: string,
-      items: readonly T[],
-      selected: T,
-      label: (item: T) => string,
-      onPick: (item: T) => unknown,
-    ) => (
-      <Box flexDirection="row" gap="xs">
-        {items.map(item => (
-          <Box
-            flexGrow={1}
-            justifyContent="center"
-            alignItems="center"
-            borderStyle="round"
-            borderColor={item === selected ? p.accent : panel.border}
-            backgroundColor={item === selected ? panel.selBg : panel.cell}
-          >
-            <Button key={`${prefix}-${String(item)}`} plain dimColor={item !== selected} label={label(item)} onPress={() => onPick(item)} />
-          </Box>
-        ))}
-      </Box>
-    )
-
-    /** 圆角小按钮：选中时强调色描边，未选中时文字变暗 */
-    const chip = (key: string, label: string, isOn: boolean, onPress: () => unknown) => (
-      <Box borderStyle="round" borderColor={isOn ? p.accent : panel.border} backgroundColor={isOn ? panel.selBg : panel.cell} paddingX="xs">
-        <Button key={key} plain dimColor={!isOn} label={label} onPress={onPress} />
-      </Box>
-    )
 
     // 提示框上方常驻的一行：按设置里勾选的指标依次排开
     const metricNode = (id: string) => {
@@ -552,87 +587,145 @@ export const register: Register = on => {
       </Box>
     )
 
-    // 卡片标题行：标题 + ⚙ 设置 + 试管 / 长条切换
+    /** 按 id 画一个区块，宽度随所在的列 */
+    const block = (id: string | undefined, w: number): RenderChildren => {
+      switch (id) {
+        case 'context':
+          return Svg !== null ? (
+            <Svg
+              source={overviewSvg(p, v, w)}
+              alt={`上下文 ${pct}%，${k(used)} / ${k(v.window)}${v.model === null ? '' : `，${v.model}`}`}
+              width={w}
+              height={OVERVIEW_H}
+            />
+          ) : (
+            <Box flexDirection="column">
+              <Text weight="semibold">上下文窗口</Text>
+              <Text color={color}>
+                {bar(percent)} {pct}% · {k(used)}/{k(v.window)}
+              </Text>
+              {v.model !== null && <Text dimColor>● {v.model}</Text>}
+              <Text dimColor>{v.groups.map(g => `${g.name} ${k(g.tokens)}`).join(' · ')}</Text>
+            </Box>
+          )
+        case 'speed':
+          if (isCompact) {
+            return null
+          }
+          return Svg !== null ? (
+            <Svg
+              source={statsSvg(p, v, s, w)}
+              alt={`速率 ${s.rate === null ? '未知' : `${s.rate.toFixed(1)} tok/s`}，首字 ${s.ttft === null ? '未知' : `${s.ttft.toFixed(2)}s`}`}
+              width={w}
+              height={STATS_H}
+            />
+          ) : (
+            <Text dimColor>
+              速率 {s.rate === null ? '—' : s.rate.toFixed(1)} · 首字 {s.ttft === null ? '—' : `${s.ttft.toFixed(2)}s`} · 缓存{' '}
+              {v.cacheHit === null ? '—' : `${Math.round(v.cacheHit)}%`}
+            </Text>
+          )
+        case 'quota': {
+          if (Svg === null) {
+            return (
+              <Box flexDirection="column">
+                {v.limits.map(l => (
+                  <Text dimColor>
+                    {limitText(l)} {left(l.resetsAt, now)}
+                  </Text>
+                ))}
+              </Box>
+            )
+          }
+          const quota = quotaSvg(p, v.limits, now, isQuotaCompact, w)
+
+          return <Svg source={quota.source} alt={`配额：${short === '' ? '暂无读数' : short}`} width={w} height={quota.height} />
+        }
+        default:
+          return null
+      }
+    }
+
+    // 右列顶部：⚙ 打开设置窗格，试管 / 长条切换
     const header = (
-      <Box flexDirection="row" alignItems="center" gap="xs">
-        <Text weight="semibold">{inSettings ? '面板设置' : '上下文窗口'}</Text>
+      <Box flexDirection="row" alignItems="center">
         <Box flexGrow={1} />
-        {chip('gear', inSettings ? '⚙ 完成' : '⚙', inSettings, () => update($, isSettings, o => !o))}
-        {Svg !== null && chip('tube', tubeOn ? '● 实体试管' : '● 极简长条', true, () => applyTube($, !tubeOn))}
+        <Button key="gear" plain dimColor label="⚙ 设置" onPress={() => openSettings($)} />
+        {Svg !== null && <Button key="tube" plain label={tubeOn ? '● 实体试管' : '● 极简长条'} onPress={() => applyTube($, !tubeOn)} />}
       </Box>
     )
 
-    // 三个可排序的区块
-    const contextBlock =
-      Svg !== null ? (
-        <Svg
-          source={overviewSvg(p, v)}
-          alt={`上下文 ${pct}%，${k(used)} / ${k(v.window)}${v.model === null ? '' : `，${v.model}`}`}
-          width={COL_W}
-          height={OVERVIEW_H}
-        />
-      ) : (
-        <Box flexDirection="column">
-          <Text color={color}>
-            {bar(percent)} {pct}% · {k(used)}/{k(v.window)}
-          </Text>
-          {v.model !== null && <Text dimColor>● {v.model}</Text>}
-          <Text dimColor>{v.groups.map(g => `${g.name} ${k(g.tokens)}`).join(' · ')}</Text>
-        </Box>
-      )
-    const speedBlock = isCompact ? null : Svg !== null ? (
-      <Svg
-        source={statsSvg(p, v, s)}
-        alt={`速率 ${s.rate === null ? '未知' : `${s.rate.toFixed(1)} tok/s`}，首字 ${s.ttft === null ? '未知' : `${s.ttft.toFixed(2)}s`}`}
-        width={COL_W}
-        height={STATS_H}
-      />
-    ) : (
-      <Text dimColor>
-        速率 {s.rate === null ? '—' : s.rate.toFixed(1)} · 首字 {s.ttft === null ? '—' : `${s.ttft.toFixed(2)}s`} · 缓存{' '}
-        {v.cacheHit === null ? '—' : `${Math.round(v.cacheHit)}%`}
-      </Text>
-    )
-    const quota = quotaSvg(p, v.limits, now, isQuotaCompact)
-    const quotaBlock =
-      Svg !== null ? (
-        <Svg source={quota.source} alt={`配额：${short === '' ? '暂无读数' : short}`} width={COL_W} height={quota.height} />
-      ) : (
-        <Box flexDirection="column">
-          {v.limits.map(l => (
-            <Text dimColor>
-              {limitText(l)} {left(l.resetsAt, now)}
-            </Text>
-          ))}
-        </Box>
-      )
-    const blocks: Record<string, RenderChildren> = { context: contextBlock, speed: speedBlock, quota: quotaBlock }
-    const sep = () => (Svg !== null ? <Svg source={sepSvg(p)} alt="分隔线" width={COL_W} height={9} /> : null)
-    const ordered = sectionOrder.map(id => blocks[id]).filter(block => block !== null && block !== undefined)
-
+    // 自动压缩一行：桌面端的按钮是原生按钮、自带内边距，五个阈值格排不进 240px 的右列，
+    // 所以卡片里只放一个循环切换的阈值按钮，完整的五格选择放在设置窗格里
     const compactBlock = (
-      <Box flexDirection="column" gap="sm">
-        <Box flexDirection="row" alignItems="center">
-          <Text weight="semibold">自动压缩</Text>
-          <Box flexGrow={1} />
-          <Box borderStyle="round" borderColor={panel.border} backgroundColor={panel.cell} paddingX="xs">
-            <Button
-              key="compact-now"
-              plain
-              label="轻量重开"
-              onPress={async () => {
-                $.ui.toast('正在压缩上下文…')
-                await $.session.compact()
-                await refresh($)
-              }}
-            />
+      <Box flexDirection="row" alignItems="center" gap="xs">
+        <Text weight="semibold">自动压缩</Text>
+        <Box flexGrow={1} />
+        <Button key="threshold" plain dimColor={threshold === 0} label={`${thresholdLabel(threshold)} ⇄`} onPress={() => update($, autoCompact, nextThreshold)} />
+        <Button
+          key="compact-now"
+          plain
+          label="轻量重开"
+          onPress={async () => {
+            $.ui.toast('正在压缩上下文…')
+            await $.session.compact()
+            await refresh($)
+          }}
+        />
+      </Box>
+    )
+
+    // 横排：试管列 | 左列（前两个区块）| 右列（⚙ 与试管切换、第三个区块、自动压缩）。
+    // 列不设 width（Box 宽度按字符格计），由画面的像素宽度撑开；不换行，
+    // 换行会把右列挤到卡片下方，而提示框上方只有约 260px 高，挤下去就看不到了
+    const [first, second, third] = sectionOrder
+
+    return (
+      <Box key="prism" flexDirection="column">
+        <Box
+          display={pinned ? 'flex' : 'none'}
+          hover={pinned || isClick ? undefined : { display: 'flex' }}
+          overflow="hidden"
+          flexDirection="row"
+          flexWrap="nowrap"
+          alignItems="flex-start"
+          gap="sm"
+          padding="sm"
+          marginBottom="xs"
+          borderStyle="round"
+          borderColor={panel.border}
+          backgroundColor={panel.bg}
+        >
+          {hasTube && <Svg source={tubeSvg(p, v, s)} alt={`试管：上下文 ${pct}%`} width={TUBE_SIZE.w} height={TUBE_SIZE.h} />}
+          <Box flexDirection="column" gap="sm" flexShrink={0}>
+            {block(first, COLS.left)}
+            {block(second, COLS.left)}
+          </Box>
+          <Box flexDirection="column" gap="xs" flexShrink={0}>
+            {header}
+            {block(third, COLS.right)}
+            {compactBlock}
           </Box>
         </Box>
-        {segmented('t', THRESHOLDS, threshold, t => (t === 0 ? '关闭' : `${t}%`), t => update($, autoCompact, () => t))}
+        {row}
       </Box>
     )
+  })
 
-    // ⚙ 设置页：一行指标、区块顺序、配额展示、样式与展开方式
+  // ⚙ 设置窗格：一行指标、区块顺序、配额展示、样式与展开方式
+  on('ui.render', { component: 'Pane', requestId: SETTINGS_PANE }, async ($, e) => {
+    const els = $.ui.resolve(e)
+    const { Box, Button, Text } = els
+    const styleId = await read($, style)
+    const p = preset(styleId)
+    const panel: Partial<Panel> = styleId === 'auto' ? {} : p.panel
+    const { segmented, chip } = controlsOf(els, p, panel)
+    const shown = await read($, metrics)
+    const sectionOrder = await read($, order)
+    const isQuotaCompact = (await read($, quotaMode)) === 'compact'
+    const isClick = (await read($, mode)) === 'click'
+    const tubeOn = await read($, showTube)
+    const threshold = await read($, autoCompact)
     const last = sectionOrder.length - 1
     const move = (from: number, to: number) => {
       if (to < 0 || to > last) {
@@ -644,8 +737,9 @@ export const register: Register = on => {
 
       return applyOrder($, ids)
     }
-    const settingsView = (
-      <Box flexDirection="column" gap="sm">
+
+    return (
+      <Box flexDirection="column" gap="sm" padding="sm">
         <Text weight="semibold">底栏显示指标</Text>
         <Text dimColor>勾选提示框上方一行显示的指标（至少 1 项）</Text>
         <Box flexDirection="row" flexWrap="wrap" gap="xs">
@@ -656,6 +750,7 @@ export const register: Register = on => {
           )}
         </Box>
         <Text weight="semibold">卡片显示顺序</Text>
+        <Text dimColor>前两个区块在左列，第三个在右列</Text>
         {sectionOrder.map((id, i) => (
           <Box flexDirection="row" alignItems="center" gap="sm" borderStyle="round" borderColor={panel.border} backgroundColor={panel.cell} paddingX="sm">
             <Text dimColor tabular>
@@ -667,53 +762,17 @@ export const register: Register = on => {
             <Button key={`o-down-${id}`} plain dimColor={i === last} label="↓" onPress={() => move(i, i + 1)} />
           </Box>
         ))}
+        <Text weight="semibold">自动压缩阈值</Text>
+        <Text dimColor>每轮结束时上下文达到阈值就自动压缩</Text>
+        {segmented('t', THRESHOLDS, threshold, thresholdLabel, t => update($, autoCompact, () => t))}
         <Text weight="semibold">配额展示</Text>
         {segmented('q', ['compact', 'full'], isQuotaCompact ? 'compact' : 'full', id => QUOTA_MODES[id] ?? id, id => applyQuotaMode($, id))}
-        <Box flexDirection="row" alignItems="center">
-          <Text weight="semibold">样式</Text>
-          <Box flexGrow={1} />
-          <Button
-            key="mode"
-            plain
-            dimColor
-            label={`${MODES[isClick ? 'click' : 'hover']}展开 ⇄`}
-            onPress={() => applyMode($, isClick ? 'hover' : 'click')}
-          />
-        </Box>
+        <Text weight="semibold">试管</Text>
+        {segmented('tube', ['on', 'off'], tubeOn ? 'on' : 'off', id => (id === 'on' ? '实体试管' : '极简长条'), id => applyTube($, id === 'on'))}
+        <Text weight="semibold">展开方式</Text>
+        {segmented('mode', ['hover', 'click'], isClick ? 'click' : 'hover', id => MODES[id] ?? id, id => applyMode($, id))}
+        <Text weight="semibold">样式</Text>
         {segmented('s', STYLE_IDS, styleId, id => SHORT_NAMES[id] ?? id, id => applyStyle($, id))}
-      </Box>
-    )
-
-    // 右侧单列：标题行，之后是设置页，或按顺序排开的区块与自动压缩。
-    // 不设 width：Box 的宽度按字符格计，桌面端写 400 会撑成 400 格而整列换到试管下方；列宽由 400px 的画面撑开
-    const column = (
-      <Box flexDirection="column" gap="sm" flexShrink={0}>
-        {header}
-        {inSettings ? settingsView : ordered.flatMap(block => [block, sep()])}
-        {!inSettings && compactBlock}
-      </Box>
-    )
-
-    return (
-      <Box key="prism" flexDirection="column">
-        <Box
-          display={pinned ? 'flex' : 'none'}
-          hover={pinned || isClick ? undefined : { display: 'flex' }}
-          overflow="hidden"
-          flexDirection="row"
-          flexWrap="wrap"
-          alignItems="center"
-          gap="md"
-          padding="md"
-          marginBottom="xs"
-          borderStyle="round"
-          borderColor={panel.border}
-          backgroundColor={panel.bg}
-        >
-          {hasTube && <Svg source={tubeSvg(p, v, s)} alt={`试管：上下文 ${pct}%`} width={TUBE_SIZE.w} height={TUBE_SIZE.h} />}
-          {column}
-        </Box>
-        {row}
       </Box>
     )
   })

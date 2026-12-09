@@ -92,7 +92,7 @@ test('出字速度钩子原样转发输出流，面板画出首字延迟、速�
   const svg = await panelSvg($)
   // 速率 200 tok / 2s = 100.0；首字 1.00 秒；累计缓存 900 / 1000 = 90%
   expect(svg).toContain('100.0')
-  expect(svg).toMatch(/>1\.00<tspan[^>]*>s</)
+  expect(svg).toContain('1.00s')
   expect(svg).toContain('累计 90%')
 })
 

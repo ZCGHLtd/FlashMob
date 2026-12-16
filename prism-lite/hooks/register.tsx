@@ -644,10 +644,14 @@ export const register: Register = on => {
                     {limitText(l)} {left(l.resetsAt, now)}
                   </Text>
                 ))}
+                <Text dimColor>⏱ 重置守护运行中</Text>
               </Box>
             )
           }
-          const quota = quotaSvg(p, v.limits, now, isQuotaCompact, w)
+          // 重置守护提示：5h 窗口到期后由 kickoff 自动发测试请求开启新窗口
+          const fiveHour = v.limits.find(l => l.kind === 'five_hour')
+          const guard = `⏱ 重置守护 · ${fiveHour === undefined ? '5h 窗口未知' : `${left(fiveHour.resetsAt, now)} 后自动开新窗口`}`
+          const quota = quotaSvg(p, v.limits, now, isQuotaCompact, w, guard)
 
           return <Svg source={quota.source} alt={`配额：${short === '' ? '暂无读数' : short}`} width={w} height={quota.height} />
         }

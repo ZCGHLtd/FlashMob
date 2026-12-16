@@ -263,11 +263,12 @@ function badge(limits: VialLimit[]): { text: string; color: string } {
  * 配额画面：标题 + 徽章，每个窗口一行「名称 · 进度条 · 百分比 · 剩余时间」；
  * 紧凑模式只画用得最多的那个窗口。
  */
-export function quotaSvg(p: Preset, limits: VialLimit[], now: number, isCompact: boolean, W: number): { source: string; height: number } {
+export function quotaSvg(p: Preset, limits: VialLimit[], now: number, isCompact: boolean, W: number, hint = ''): { source: string; height: number } {
   const names: Record<string, string> = { five_hour: '5h 窗口', seven_day: '周额度' }
   const worst = limits.reduce<VialLimit | undefined>((a, l) => (a === undefined || l.percentUsed > a.percentUsed ? l : a), undefined)
   const shown = isCompact && worst !== undefined ? [worst] : limits
-  const height = 34 + Math.max(1, shown.length) * 24
+  // hint 为配额下方的一行弱化小字（如重置守护状态），有内容时多占 15px
+  const height = 34 + Math.max(1, shown.length) * 24 + (hint === '' ? 0 : 15)
   const b = badge(limits)
   // 名称占 62，右侧留 100 给「19% · 3d22h」
   const barW = W - 62 - 100
@@ -297,6 +298,7 @@ export function quotaSvg(p: Preset, limits: VialLimit[], now: number, isCompact:
 <rect x="40" y="4" width="44" height="20" rx="10" fill="${b.color}" fill-opacity="0.14" stroke="${b.color}" stroke-opacity="0.45"/>
 <text x="62" y="18" font-size="11.5" font-weight="600" text-anchor="middle" fill="${b.color}">${b.text}</text>
 ${rows}
+${hint === '' ? '' : `<text x="0" y="${height - 4}" font-size="10" class="m" opacity="0.6">${esc(hint)}</text>`}
 </svg>`,
   }
 }

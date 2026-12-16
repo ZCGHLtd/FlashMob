@@ -5,6 +5,7 @@ import type { Vial, VialGroup, VialLimit } from '../types'
 import { makeColors } from './make-colors.js'
 import { bar, capsuleSvg, COLS, k, left, levelColor, OVERVIEW_H, overviewSvg, quotaSvg, STATS_H, statsSvg, TUBE_SIZE, tubeSvg } from './panel'
 import type { Panel, Preset } from './panel'
+import { checkKickoff, KICKOFF_INTERVAL_MS } from './kickoff'
 
 /**
  * Prism Lite：参考 obsidian-prism 的四套主题（Obsidian Dark / Warm Charcoal /
@@ -384,6 +385,15 @@ export const register: Register = on => {
       description: '切换 Prism 样式：auto / obsidian / warm / crystal / alabaster；hover / click 切换展开方式；tube 开关试管；settings 打开设置；show 重新显示',
     })
     await refresh($)
+
+    // 5h 窗口重置后自动发测试请求开启新窗口计时（跨会话只触发一次）
+    const fiveHour = (await read($, vial))?.limits.find(l => l.kind === 'five_hour')
+    $.ui.toast(`Prism 重置守护已启用 · 5h 窗口剩余 ${fiveHour === undefined ? '未知' : left(fiveHour.resetsAt, await $.clock.now())}`)
+    $.clock.every(KICKOFF_INTERVAL_MS, () => {
+      void checkKickoff($)
+        .then(isSent => (isSent ? refresh($) : undefined))
+        .catch(error => $.ui.log(`prism-lite kickoff error: ${String(error)}`))
+    })
 
     return next(e)
   })

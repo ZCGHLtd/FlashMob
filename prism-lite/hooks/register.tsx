@@ -5,6 +5,7 @@ import type { Vial, VialGroup, VialLimit } from '../types'
 import { makeColors } from './make-colors.js'
 import { bar, capsuleSvg, COLS, k, left, levelColor, OVERVIEW_H, overviewSvg, quotaSvg, STATS_H, statsSvg, TUBE_SIZE, tubeSvg } from './panel'
 import type { Panel, Preset } from './panel'
+import { checkKickoff, KICKOFF_INTERVAL_MS } from './kickoff'
 
 /**
  * Prism Lite：参考 obsidian-prism 的四套主题（Obsidian Dark / Warm Charcoal /
@@ -385,6 +386,15 @@ export const register: Register = on => {
     })
     await refresh($)
 
+    // 5h 窗口重置后自动发测试请求开启新窗口计时（跨会话只触发一次）
+    const fiveHour = (await read($, vial))?.limits.find(l => l.kind === 'five_hour')
+    $.ui.toast(`Prism 重置守护已启用 · 5h 窗口剩余 ${fiveHour === undefined ? '未知' : left(fiveHour.resetsAt, await $.clock.now())}`)
+    $.clock.every(KICKOFF_INTERVAL_MS, () => {
+      void checkKickoff($)
+        .then(isSent => (isSent ? refresh($) : undefined))
+        .catch(error => $.ui.log(`prism-lite kickoff error: ${String(error)}`))
+    })
+
     return next(e)
   })
 
@@ -634,10 +644,14 @@ export const register: Register = on => {
                     {limitText(l)} {left(l.resetsAt, now)}
                   </Text>
                 ))}
+                <Text dimColor>⏱ 重置守护运行中</Text>
               </Box>
             )
           }
-          const quota = quotaSvg(p, v.limits, now, isQuotaCompact, w)
+          // 重置守护提示：5h 窗口到期后由 kickoff 自动发测试请求开启新窗口
+          const fiveHour = v.limits.find(l => l.kind === 'five_hour')
+          const guard = `⏱ 重置守护 · ${fiveHour === undefined ? '5h 窗口未知' : `${left(fiveHour.resetsAt, now)} 后自动开新窗口`}`
+          const quota = quotaSvg(p, v.limits, now, isQuotaCompact, w, guard)
 
           return <Svg source={quota.source} alt={`配额：${short === '' ? '暂无读数' : short}`} width={w} height={quota.height} />
         }
